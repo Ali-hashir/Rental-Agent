@@ -4,7 +4,7 @@ This FastAPI service implements the minimal push-to-talk loop for the leasing re
 
 1. Receive a short microphone clip via `POST /api/utterance`.
 2. Transcribe the audio with **faster-whisper** (CPU).
-3. Ask **Gemini Flash** for a brief, catalog-aware reply.
+3. Ask **Groq (Llama 3.1)** for a brief, catalog-aware reply.
 4. Convert the reply to audio with **Edge TTS** and stream it back to the browser.
 
 The service also exposes `GET /api/health` for smoke checks.
@@ -17,10 +17,14 @@ venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-Create `.env` alongside this file and add your Gemini key:
+Create `.env` alongside this file and add your Groq credentials and tuning values:
 
 ```bash
-GEMINI_API_KEY=your-google-ai-api-key
+# AI/LLM Configuration (Required for AI functionality)
+# Get your free API key from: https://console.groq.com/
+GROQ_API_KEY=your-groq-api-key
+GROQ_MODEL=llama-3.1-8b-instant
+CONFIDENCE_THRESHOLD=0.80
 ```
 
 Optional tweaks live in `app/core/config.py` (voice name, Whisper model size, etc.).

@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Panel - Rental Agent</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FullCalendar -->
+    <link href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.10/index.global.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.10/index.global.min.js"></script>
+    <style>
+        .fc-event {
+            cursor: pointer;
+            padding: 2px 4px;
+            font-size: 12px;
+        }
+        .fc-daygrid-event {
+            white-space: normal;
+        }
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.5);
+            z-index: 1000;
+            align-items: center;
+            justify-content: center;
+        }
+        .modal.active {
+            display: flex;
+        }
+        .status-badge {
+            display: inline-flex;
+            align-items: center;
+            padding: 2px 8px;
+            border-radius: 9999px;
+            font-size: 12px;
+            font-weight: 500;
+        }
+        .status-scheduled { background: #dbeafe; color: #1e40af; }
+        .status-confirmed { background: #dcfce7; color: #166534; }
+        .status-completed { background: #f3f4f6; color: #374151; }
+        .status-cancelled { background: #fee2e2; color: #991b1b; }
+        .status-no_show { background: #ffedd5; color: #9a3412; }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen">
+    <!-- Navigation -->
+    <nav class="bg-white shadow-sm border-b">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between h-16">
+                <div class="flex items-center">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 bg-sky-500 rounded-xl flex items-center justify-center">
+                            <span class="text-white text-xl">🏠</span>
+                        </div>
+                        <div>
+                            <h1 class="text-lg font-bold text-slate-900">Rental Agent</h1>
+                            <p class="text-xs text-slate-500">Admin Panel</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-4">
+                    <a href="/" class="text-sm text-sky-600 hover:text-sky-800">← Back to Chat</a>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <!-- Stats Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
+            <div class="bg-white rounded-lg shadow p-6">
+                <div class="flex items-center">
+                    <div class="p-3 bg-blue-100 rounded-full">
+                        <svg class="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+                        </svg>
+                    </div>
+                    <div class="ml-4">
+                        <p class="text-sm text-gray-500">Today's Viewings</p>
+                        <p class="text-2xl font-semibold text-gray-900" id="stat-today">0</p>
+                    </div>
+                </div>
+            </div>
+            <div class="bg-white rounded-lg shadow p-6">
+                <div class="flex items-center">
+                    <div class="p-3 bg-green-100 rounded-full">
+                        <svg class="w-6 h-6 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                        </svg>
+                    </div>
+                    <div class="ml-4">
+                        <p class="text-sm text-gray-500">Confirmed</p>
+                        <p class="text-2xl font-semibold text-gray-900" id="stat-confirmed">0</p>
+                    </div>
+                </div>
+            </div>
+            <div class="bg-white rounded-lg shadow p-6">
+                <div class="flex items-center">
+                    <div class="p-3 bg-yellow-100 rounded-full">
+                        <svg class="w-6 h-6 text-yellow-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                        </svg>
+                    </div>
+                    <div class="ml-4">
+                        <p class="text-sm text-gray-500">This Week</p>
+                        <p class="text-2xl font-semibold text-gray-900" id="stat-week">0</p>
+                    </div>
+                </div>
+            </div>
+            <div class="bg-white rounded-lg shadow p-6">
+                <div class="flex items-center">
+                    <div class="p-3 bg-purple-100 rounded-full">
+                        <svg class="w-6 h-6 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path>
+                        </svg>
+                    </div>
+                    <div class="ml-4">
+                        <p class="text-sm text-gray-500">Total Bookings</p>
+                        <p class="text-2xl font-semibold text-gray-900" id="stat-total">0</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Main Content -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <!-- Calendar -->
+            <div class="lg:col-span-2 bg-white rounded-lg shadow p-6">
+                <h2 class="text-lg font-semibold mb-4">Viewing Calendar</h2>
+                <div id="calendar"></div>
+            </div>
+
+            <!-- Upcoming Bookings List -->
+            <div class="bg-white rounded-lg shadow p-6">
+                <h2 class="text-lg font-semibold mb-4">Upcoming Viewings</h2>
+                <div id="bookings-list" class="space-y-3 max-h-[600px] overflow-y-auto">
+                    <p class="text-gray-500 text-sm">Loading...</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Booking Detail Modal -->
+    <div id="booking-modal" class="modal">
+        <div class="bg-white rounded-lg shadow-xl max-w-md w-full mx-4 max-h-[90vh] overflow-y-auto">
+            <div class="p-6">
+                <div class="flex justify-between items-start mb-4">
+                    <h3 class="text-lg font-semibold" id="modal-title">Booking Details</h3>
+                    <button onclick="closeModal()" class="text-gray-400 hover:text-gray-600">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                        </svg>
+                    </button>
+                </div>
+                
+                <div id="modal-content" class="space-y-4">
+                    <!-- Content loaded dynamically -->
+                </div>
+
+                <div class="mt-6 pt-4 border-t flex gap-2">
+                    <select id="status-select" class="flex-1 px-3 py-2 border rounded-lg text-sm">
+                        <option value="scheduled">Scheduled</option>
+                        <option value="confirmed">Confirmed</option>
+                        <option value="completed">Completed</option>
+                        <option value="cancelled">Cancelled</option>
+                        <option value="no_show">No Show</option>
+                    </select>
+                    <button onclick="updateBookingStatus()" class="px-4 py-2 bg-sky-500 text-white rounded-lg text-sm hover:bg-sky-600">
+                        Update
+                    </button>
+                    <button onclick="deleteBooking()" class="px-4 py-2 bg-red-500 text-white rounded-lg text-sm hover:bg-red-600">
+                        Delete
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let calendar;
+        let currentBookingId = null;
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', function() {
+            initCalendar();
+            loadStats();
+            loadUpcomingBookings();
+        });
+
+        function initCalendar() {
+            const calendarEl = document.getElementById('calendar');
+            calendar = new FullCalendar.Calendar(calendarEl, {
+                initialView: 'dayGridMonth',
+                headerToolbar: {
+                    left: 'prev,next today',
+                    center: 'title',
+                    right: 'dayGridMonth,timeGridWeek,timeGridDay'
+                },
+                events: fetchEvents,
+                eventClick: function(info) {
+                    showBookingDetail(info.event.id);
+                },
+                dateClick: function(info) {
+                    showDayAvailability(info.dateStr);
+                },
+                eventTimeFormat: {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    meridiem: 'short'
+                },
+                slotMinTime: '09:00:00',
+                slotMaxTime: '19:00:00',
+                allDaySlot: false,
+                height: 'auto',
+            });
+            calendar.render();
+        }
+
+        async function fetchEvents(info, successCallback, failureCallback) {
+            try {
+                const start = info.startStr.split('T')[0];
+                const end = info.endStr.split('T')[0];
+                const res = await fetch(`/api/v1/admin/bookings/calendar?start=${start}&end=${end}`);
+                const data = await res.json();
+                
+                const events = data.map(booking => ({
+                    id: booking.id,
+                    title: booking.title,
+                    start: booking.start,
+                    end: booking.end,
+                    backgroundColor: booking.color,
+                    borderColor: booking.color,
+                    extendedProps: {
+                        unit_title: booking.unit_title,
+                        lead_name: booking.lead_name,
+                        lead_phone: booking.lead_phone,
+                        status: booking.status,
+                    }
+                }));
+                
+                successCallback(events);
+            } catch (e) {
+                console.error('Failed to fetch events:', e);
+                failureCallback(e);
+            }
+        }
+
+        async function loadStats() {
+            try {
+                const res = await fetch('/api/v1/admin/stats');
+                const stats = await res.json();
+                
+                document.getElementById('stat-today').textContent = stats.today_bookings;
+                document.getElementById('stat-confirmed').textContent = stats.confirmed;
+                document.getElementById('stat-week').textContent = stats.this_week_bookings;
+                document.getElementById('stat-total').textContent = stats.total_bookings;
+            } catch (e) {
+                console.error('Failed to load stats:', e);
+            }
+        }
+
+        async function loadUpcomingBookings() {
+            try {
+                const res = await fetch('/api/v1/admin/bookings?status=scheduled&limit=20');
+                const bookings = await res.json();
+                
+                const listEl = document.getElementById('bookings-list');
+                
+                if (bookings.length === 0) {
+                    listEl.innerHTML = '<p class="text-gray-500 text-sm">No upcoming viewings</p>';
+                    return;
+                }
+                
+                listEl.innerHTML = bookings.map(booking => {
+                    const date = new Date(booking.scheduled_at);
+                    const dateStr = date.toLocaleDateString('en-US', { 
+                        weekday: 'short', 
+                        month: 'short', 
+                        day: 'numeric' 
+                    });
+                    const timeStr = date.toLocaleTimeString('en-US', { 
+                        hour: '2-digit', 
+                        minute: '2-digit' 
+                    });
+                    
+                    return `
+                        <div class="p-3 border rounded-lg hover:bg-gray-50 cursor-pointer" onclick="showBookingDetail('${booking.id}')">
+                            <div class="flex justify-between items-start">
+                                <div>
+                                    <p class="font-medium text-sm">${booking.lead_name}</p>
+                                    <p class="text-xs text-gray-500">${booking.unit_title}</p>
+                                </div>
+                                <span class="status-badge status-${booking.status}">${booking.status}</span>
+                            </div>
+                            <div class="mt-2 flex items-center gap-2 text-xs text-gray-600">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+                                </svg>
+                                ${dateStr} at ${timeStr}
+                            </div>
+                            <div class="mt-1 flex items-center gap-2 text-xs text-gray-600">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"></path>
+                                </svg>
+                                ${booking.lead_phone}
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            } catch (e) {
+                console.error('Failed to load bookings:', e);
+            }
+        }
+
+        async function showBookingDetail(bookingId) {
+            currentBookingId = bookingId;
+            
+            try {
+                const res = await fetch(`/api/v1/admin/bookings/${bookingId}`);
+                const booking = await res.json();
+                
+                const date = new Date(booking.scheduled_at);
+                const dateStr = date.toLocaleDateString('en-US', { 
+                    weekday: 'long', 
+                    year: 'numeric',
+                    month: 'long', 
+                    day: 'numeric' 
+                });
+                const timeStr = date.toLocaleTimeString('en-US', { 
+                    hour: '2-digit', 
+                    minute: '2-digit' 
+                });
+                
+                document.getElementById('modal-title').textContent = booking.unit_title;
+                document.getElementById('status-select').value = booking.status;
+                
+                document.getElementById('modal-content').innerHTML = `
+                    <div class="flex items-center gap-2 mb-2">
+                        <span class="status-badge status-${booking.status}">${booking.status}</span>
+                    </div>
+                    
+                    <div class="space-y-3">
+                        <div>
+                            <p class="text-xs text-gray-500 uppercase tracking-wide">Property</p>
+                            <p class="font-medium">${booking.property_name} - ${booking.property_area}</p>
+                            <p class="text-sm text-gray-600">PKR ${booking.rent.toLocaleString()}/month</p>
+                        </div>
+                        
+                        <div>
+                            <p class="text-xs text-gray-500 uppercase tracking-wide">Scheduled Time</p>
+                            <p class="font-medium">${dateStr}</p>
+                            <p class="text-sm text-gray-600">${timeStr}</p>
+                        </div>
+                        
+                        <div>
+                            <p class="text-xs text-gray-500 uppercase tracking-wide">Contact</p>
+                            <p class="font-medium">${booking.lead_name}</p>
+                            <p class="text-sm text-gray-600">
+                                <a href="tel:${booking.lead_phone}" class="text-sky-600 hover:underline">${booking.lead_phone}</a>
+                            </p>
+                            ${booking.lead_email ? `<p class="text-sm text-gray-600">${booking.lead_email}</p>` : ''}
+                        </div>
+                        
+                        ${booking.notes ? `
+                        <div>
+                            <p class="text-xs text-gray-500 uppercase tracking-wide">Notes</p>
+                            <p class="text-sm text-gray-600">${booking.notes}</p>
+                        </div>
+                        ` : ''}
+                        
+                        <div>
+                            <p class="text-xs text-gray-500 uppercase tracking-wide">Booking ID</p>
+                            <p class="text-xs text-gray-400 font-mono">${booking.id}</p>
+                        </div>
+                    </div>
+                `;
+                
+                document.getElementById('booking-modal').classList.add('active');
+            } catch (e) {
+                console.error('Failed to load booking:', e);
+                alert('Failed to load booking details');
+            }
+        }
+
+        function closeModal() {
+            document.getElementById('booking-modal').classList.remove('active');
+            currentBookingId = null;
+        }
+
+        async function updateBookingStatus() {
+            if (!currentBookingId) return;
+            
+            const status = document.getElementById('status-select').value;
+            
+            try {
+                const res = await fetch(`/api/v1/admin/bookings/${currentBookingId}`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ status })
+                });
+                
+                if (res.ok) {
+                    closeModal();
+                    calendar.refetchEvents();
+                    loadStats();
+                    loadUpcomingBookings();
+                } else {
+                    const data = await res.json();
+                    alert(data.detail || 'Failed to update booking');
+                }
+            } catch (e) {
+                console.error('Failed to update booking:', e);
+                alert('Failed to update booking');
+            }
+        }
+
+        async function deleteBooking() {
+            if (!currentBookingId) return;
+            
+            if (!confirm('Are you sure you want to delete this booking? This cannot be undone.')) {
+                return;
+            }
+            
+            try {
+                const res = await fetch(`/api/v1/admin/bookings/${currentBookingId}`, {
+                    method: 'DELETE'
+                });
+                
+                if (res.ok) {
+                    closeModal();
+                    calendar.refetchEvents();
+                    loadStats();
+                    loadUpcomingBookings();
+                } else {
+                    alert('Failed to delete booking');
+                }
+            } catch (e) {
+                console.error('Failed to delete booking:', e);
+                alert('Failed to delete booking');
+            }
+        }
+
+        async function showDayAvailability(dateStr) {
+            try {
+                const res = await fetch(`/api/v1/admin/availability/${dateStr}`);
+                const data = await res.json();
+                
+                const date = new Date(dateStr + 'T00:00:00');
+                const dateDisplay = date.toLocaleDateString('en-US', { 
+                    weekday: 'long', 
+                    month: 'long', 
+                    day: 'numeric' 
+                });
+                
+                document.getElementById('modal-title').textContent = `Availability - ${dateDisplay}`;
+                
+                const slotsHtml = data.slots.map(slot => {
+                    const timeDisplay = new Date(`2000-01-01T${slot.time}`).toLocaleTimeString('en-US', {
+                        hour: '2-digit',
+                        minute: '2-digit'
+                    });
+                    
+                    if (slot.available) {
+                        return `
+                            <div class="flex items-center justify-between p-3 border rounded-lg bg-green-50 border-green-200">
+                                <span class="font-medium text-green-800">${timeDisplay}</span>
+                                <span class="text-sm text-green-600">Available</span>
+                            </div>
+                        `;
+                    } else {
+                        return `
+                            <div class="flex items-center justify-between p-3 border rounded-lg bg-red-50 border-red-200 cursor-pointer hover:bg-red-100" onclick="showBookingDetail('${slot.booking_id}')">
+                                <span class="font-medium text-red-800">${timeDisplay}</span>
+                                <span class="text-sm text-red-600">Booked →</span>
+                            </div>
+                        `;
+                    }
+                }).join('');
+                
+                document.getElementById('modal-content').innerHTML = `
+                    <div class="space-y-2">
+                        ${slotsHtml}
+                    </div>
+                `;
+                
+                // Hide action buttons for availability view
+                document.getElementById('status-select').classList.add('hidden');
+                document.querySelector('button[onclick="updateBookingStatus()"]').classList.add('hidden');
+                document.querySelector('button[onclick="deleteBooking()"]').classList.add('hidden');
+                
+                document.getElementById('booking-modal').classList.add('active');
+            } catch (e) {
+                console.error('Failed to load availability:', e);
+            }
+        }
+
+        // Reset modal buttons when opening booking detail
+        const originalShowBookingDetail = showBookingDetail;
+        showBookingDetail = async function(bookingId) {
+            document.getElementById('status-select').classList.remove('hidden');
+            document.querySelector('button[onclick="updateBookingStatus()"]').classList.remove('hidden');
+            document.querySelector('button[onclick="deleteBooking()"]').classList.remove('hidden');
+            await originalShowBookingDetail(bookingId);
+        };
+
+        // Close modal on outside click
+        document.getElementById('booking-modal').addEventListener('click', function(e) {
+            if (e.target === this) {
+                closeModal();
+            }
+        });
+
+        // Close modal on Escape key
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') {
+                closeModal();
+            }
+        });
+    </script>
+</body>
+</html>

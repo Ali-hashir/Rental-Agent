@@ -51,6 +51,8 @@ logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Rental Agent Demo API", version="0.1.0")
 
+MIN_AUDIO_BYTES = 1200  # ~0.07s of 16-bit mono PCM
+
 if settings.cors_allow_origins:
     app.add_middleware(
         CORSMiddleware,
@@ -137,7 +139,7 @@ HTML_PAGE = """<!DOCTYPE html>
                     <ul class=\"mt-4 space-y-3 text-sm text-slate-400\">
                         <li>• Audio is captured in 5–15 second bites.</li>
                         <li>• Whisper handles the transcription on CPU.</li>
-                        <li>• Gemini responds using the seeded unit catalog.</li>
+                        <li>• Groq (Llama 3.1) responds using the seeded unit catalog.</li>
                         <li>• Edge TTS returns natural audio instantly.</li>
                     </ul>
                 </section>
@@ -150,7 +152,7 @@ HTML_PAGE = """<!DOCTYPE html>
         </div>
 
         <footer class=\"mt-12 border-t border-slate-900 pt-6 text-sm text-slate-500\">
-            <p>Powered by faster-whisper, Gemini Flash, and Edge TTS. Built with Tailwind on FastAPI.</p>
+            <p>Powered by faster-whisper, Groq Llama 3, and Edge TTS. Built with Tailwind on FastAPI.</p>
         </footer>
     </main>
 
@@ -540,6 +542,10 @@ HTML_PAGE = """<!DOCTYPE html>
                     const reason = response.headers.get('X-Error-Reason');
                     if (reason === 'llm_unavailable') {
                         setStatus('Our LLM provider is unavailable right now. Please try again soon.');
+                    } else if (reason === 'audio_short') {
+                        setStatus('I could not hear anything in that clip. Check your mic and try again.');
+                    } else if (reason === 'asr_empty') {
+                        setStatus('I could not make out that clip. Please speak a little louder or longer.');
                     } else {
                         setStatus('I could not process that clip. Please try again.');
                     }
@@ -670,6 +676,17 @@ async def process_utterance(audio: UploadFile = File(...), session_id: str | Non
         raise HTTPException(status_code=400, detail="Audio payload was empty")
 
     resolved_session_id = session_id or str(uuid4())
+    audio_size = len(audio_bytes)
+    logger.info("Received audio payload of %d bytes for session %s", audio_size, resolved_session_id)
+
+    if audio_size < MIN_AUDIO_BYTES:
+        logger.warning("Audio payload too small to transcribe: %d bytes", audio_size)
+        return await _audio_hint_response(
+            resolved_session_id,
+            message="I couldn't hear anything on that clip. Could you check your microphone and try again?",
+            reason="audio_short",
+            status_code=422,
+        )
     existing_state = session_store.get(resolved_session_id)
     previous_state = deepcopy(existing_state) if existing_state is not None else None
     state = existing_state or SessionState(session_id=resolved_session_id)
@@ -677,7 +694,13 @@ async def process_utterance(audio: UploadFile = File(...), session_id: str | Non
     try:
         transcript = await transcribe_audio(audio_bytes)
         if not transcript:
-            raise ValueError("Transcription returned empty text")
+            logger.warning("Transcription returned empty text for session %s", resolved_session_id)
+            return await _audio_hint_response(
+                resolved_session_id,
+                message="I didn't catch anything in that clip. Try speaking a little louder or closer to the mic.",
+                reason="asr_empty",
+                status_code=422,
+            )
 
         agent_turn = handle_turn(state, transcript)
 
@@ -722,7 +745,7 @@ async def process_utterance(audio: UploadFile = File(...), session_id: str | Non
         return Response(content=audio_payload, media_type=media_type, headers=headers)
 
     except LLMUnavailableError as exc:
-        logger.exception("All Gemini models failed: %s", exc)
+        logger.exception("Groq completions failed: %s", exc)
         apology = "Our language service is temporarily unavailable. Please try again shortly."
         fallback_audio, media_type = await synthesize_speech(apology)
         headers = {
@@ -752,3 +775,25 @@ async def process_utterance(audio: UploadFile = File(...), session_id: str | Non
             "X-Session-Id": resolved_session_id,
         }
         return Response(content=fallback_audio, media_type=media_type, headers=headers, status_code=500)
+
+
+async def _audio_hint_response(
+    session_id: str,
+    *,
+    message: str,
+    reason: str,
+    status_code: int,
+    transcript: str = "",
+) -> Response:
+    """Return a spoken hint when the audio clip is unusable."""
+
+    audio_payload, media_type = await synthesize_speech(message)
+    headers = {
+        "X-Transcript": transcript,
+        "X-Model-Reply": message,
+        "X-Error": "true",
+        "X-Error-Reason": reason,
+        "X-LLM-Source": "audio-hint",
+        "X-Session-Id": session_id,
+    }
+    return Response(content=audio_payload, media_type=media_type, headers=headers, status_code=status_code)

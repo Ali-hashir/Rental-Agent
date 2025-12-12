@@ -1,13 +1,13 @@
-"""LLM helper built on Gemini Flash Lite."""
+"""LLM helper built on Groq-hosted Llama 3."""
 from __future__ import annotations
 
 import asyncio
+import math
 import logging
 from functools import lru_cache
-from typing import Dict, List, Optional
+from typing import List, Optional
 
-import google.generativeai as genai
-from google.api_core import exceptions as google_exceptions
+from groq import Groq
 
 from ..core.config import settings
 from ..data.listings import LISTINGS, Listing
@@ -29,25 +29,20 @@ logger = logging.getLogger(__name__)
 
 
 class LLMUnavailableError(RuntimeError):
-    """Raised when no configured Gemini models are available."""
+    """Raised when no configured Groq models are available."""
 
 
 def _has_api_key() -> bool:
-    return bool(settings.gemini_api_key.strip())
+    return bool(settings.groq_api_key.strip())
 
 
 @lru_cache
-def _configured_api() -> bool:
-    """Configure the Google Generative AI client once."""
-
+def _client() -> Groq:
     if not _has_api_key():
-        raise RuntimeError("GEMINI_API_KEY is missing")
-
-    genai.configure(api_key=settings.gemini_api_key)
-    return True
+        raise RuntimeError("GROQ_API_KEY is missing")
+    return Groq(api_key=settings.groq_api_key)
 
 
-_model_cache: Dict[str, genai.GenerativeModel] = {}
 _LAST_REPLY_SOURCE: str = "unknown"
 
 
@@ -73,20 +68,6 @@ def _compose_catalog() -> str:
             f"- {listing.title} — {listing.beds} beds, PKR {listing.rent:,} in {listing.area}{notes}"
         )
     return "\n".join(lines)
-
-
-def _get_model(name: str) -> genai.GenerativeModel:
-    """Return a cached Gemini model instance."""
-
-    _configured_api()
-    model_name = name.strip()
-    if not model_name:
-        raise RuntimeError("Gemini model name was empty")
-
-    if model_name not in _model_cache:
-        _model_cache[model_name] = genai.GenerativeModel(model_name)
-    return _model_cache[model_name]
-
 
 def _summarize_preferences(prefs: Preferences) -> str:
     details: list[str] = []
@@ -147,8 +128,6 @@ def _build_agent_prompt(user_text: str, turn: AgentTurnResult, state: SessionSta
     completion_hint = "The booking workflow is already complete." if turn.completed else ""
 
     lines = [
-        AGENT_SYSTEM_PROMPT,
-        "",
         "Conversation so far:",
         history_block,
         "",
@@ -172,6 +151,42 @@ def _build_agent_prompt(user_text: str, turn: AgentTurnResult, state: SessionSta
     return "\n".join(lines)
 
 
+def _confidence_from_choice(choice: object) -> float:
+    logprobs = getattr(choice, "logprobs", None)
+    if not logprobs:
+        return 1.0
+    content = getattr(logprobs, "content", None)
+    if not content:
+        return 1.0
+    values: list[float] = []
+    for entry in content:
+        logprob = getattr(entry, "logprob", None)
+        if logprob is not None:
+            values.append(float(logprob))
+    if not values:
+        return 1.0
+    avg_logprob = sum(values) / len(values)
+    return math.exp(avg_logprob)
+
+
+def _groq_completion(system_prompt: str, user_prompt: str) -> tuple[str, float]:
+    response = _client().chat.completions.create(
+        model=settings.groq_model,
+        messages=[
+            {"role": "system", "content": system_prompt.strip()},
+            {"role": "user", "content": user_prompt.strip()},
+        ],
+        temperature=0.6,
+        top_p=1,
+        max_tokens=220,
+        logprobs=True,
+    )
+    choice = response.choices[0]
+    text = (choice.message.content or "").strip()
+    confidence = _confidence_from_choice(choice)
+    return text, confidence
+
+
 async def generate_reply(
     user_text: str,
     *,
@@ -182,57 +197,42 @@ async def generate_reply(
 
     loop = asyncio.get_running_loop()
     if agent_result is not None and state is not None:
-        prompt = _build_agent_prompt(user_text, agent_result, state)
+        system_prompt = AGENT_SYSTEM_PROMPT
+        user_prompt = _build_agent_prompt(user_text, agent_result, state)
     else:
-        prompt = (
-            f"{FALLBACK_SYSTEM_PROMPT}\n\n{_compose_catalog()}\n\n"
-            f"Visitor: {user_text.strip()}\nReceptionist:"
+        system_prompt = FALLBACK_SYSTEM_PROMPT
+        user_prompt = (
+            f"{_compose_catalog()}\n\nVisitor: {user_text.strip()}\n"
+            "Respond concisely as the receptionist."
         )
 
     if not _has_api_key():
         if agent_result is not None:
-            logger.warning("Gemini API key missing; falling back to policy template reply.")
+            logger.warning("GROQ_API_KEY missing; falling back to policy template reply.")
             _set_last_reply_source("policy-template")
             return agent_result.reply_text
-        raise LLMUnavailableError("GEMINI_API_KEY is missing")
-    candidates: list[str] = []
-    seen: set[str] = set()
-    for candidate in (settings.gemini_model, *settings.gemini_model_fallbacks):
-        if candidate and candidate not in seen:
-            candidates.append(candidate)
-            seen.add(candidate)
+        raise LLMUnavailableError("GROQ_API_KEY is missing")
 
-    last_error: Exception | None = None
+    threshold = max(0.0, min(1.0, settings.confidence_threshold))
 
-    for model_name in candidates:
-        def _run_inference(current_model: str = model_name) -> str:
-            response = _get_model(current_model).generate_content(prompt)
-            text = getattr(response, "text", "") or ""
-            return text.strip()
+    def _run_completion() -> tuple[str, float]:
+        return _groq_completion(system_prompt, user_prompt)
 
-        try:
-            result = await loop.run_in_executor(None, _run_inference)
-            if result:
-                _set_last_reply_source(model_name)
-                return result
-            if agent_result is not None:
-                _set_last_reply_source("policy-template")
-                return agent_result.reply_text
-            _set_last_reply_source("unknown")
-            return result
-        except google_exceptions.NotFound as exc:
-            logger.warning("Gemini model %s not available: %s", model_name, exc)
-            _model_cache.pop(model_name, None)
-            last_error = exc
-            continue
-        except Exception as exc:  # noqa: BLE001
-            logger.exception("Gemini generate_content failed for %s", model_name)
-            last_error = exc
-            continue
+    try:
+        text, confidence = await loop.run_in_executor(None, _run_completion)
+        if text and confidence >= threshold:
+            _set_last_reply_source("groq")
+            return text
+        logger.warning(
+            "Groq reply discarded (confidence %.2f below threshold %.2f)",
+            confidence,
+            threshold,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Groq completion failed: %s", exc)
 
     if agent_result is not None:
-        logger.warning("All Gemini models unavailable; using policy template reply.")
         _set_last_reply_source("policy-template")
         return agent_result.reply_text
 
-    raise LLMUnavailableError("No Gemini models responded") from last_error
+    raise LLMUnavailableError("Groq model unavailable or confidence too low")

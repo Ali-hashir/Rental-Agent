@@ -13,7 +13,7 @@ Ali Hashir worked on the Python backend and voice integrations at eSoul, using t
 | Language model | [Groq](apps/api/app/services/llm.py) · [`llama-3.1-8b-instant`](apps/api/app/core/config.py) | [AsyncGroq with tool calls](rental-agent-v2/api/app/services/agent/llm.py) · [`llama-3.3-70b-versatile`](rental-agent-v2/api/app/core/config.py) |
 | Data | In-memory sessions and a sample catalog | In-memory sessions and PostgreSQL for property and booking data |
 
-Both model names are configurable defaults. Both versions serve their browser page from FastAPI. Each has its own dependencies and should run in a separate Python environment.
+Both model names are configurable defaults. Both versions serve their browser page from FastAPI. Each has its own dependencies and should run in a separate Python environment. Earlier design notes describe a proposed Gemini integration. The linked Python modules show the Groq implementations in this checkout.
 
 ## Follow a booking request
 

@@ -1,56 +1,27 @@
-# Rental Voice Demo API
+# Rental Agent V1
 
-This FastAPI service implements the minimal push-to-talk loop for the leasing receptionist demo:
+This push-to-talk demo serves an embedded browser page from [FastAPI](app/main.py). For streaming audio, database-backed tools and chat, see [V2](../../rental-agent-v2/README.md).
 
-1. Receive a short microphone clip via `POST /api/utterance`.
-2. Transcribe the audio with **faster-whisper** (CPU).
-3. Ask **Groq (Llama 3.1)** for a brief, catalog-aware reply.
-4. Convert the reply to audio with **Edge TTS** and stream it back to the browser.
+## Run locally
 
-The service also exposes `GET /api/health` for smoke checks.
+From the repository root, use Python 3.12 in a fresh environment. The [V1 requirements](../../requirements.txt) live at the repository root. The commands below use a POSIX shell.
 
-## Setup
-
-```bash
-python -m venv venv
-venv\Scripts\activate
-pip install -r requirements.txt
+```sh
+python3.12 -m venv .venv-v1
+. .venv-v1/bin/activate
+python -m pip install -r requirements.txt
+cd apps/api
+python -m pytest -q
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Create `.env` alongside this file and add your Groq credentials and tuning values:
+Open [the local page](http://127.0.0.1:8000/) or run `curl -fsS http://127.0.0.1:8000/api/health` from a second terminal. The expected response is `{"status":"ok"}`.
 
-```bash
-# AI/LLM Configuration (Required for AI functionality)
-# Get your free API key from: https://console.groq.com/
-GROQ_API_KEY=your-groq-api-key
-GROQ_MODEL=llama-3.1-8b-instant
-CONFIDENCE_THRESHOLD=0.80
-```
+## Follow one turn
 
-Optional tweaks live in `app/core/config.py` (voice name, Whisper model size, etc.).
+1. The page uploads a clip as multipart field `audio` to `POST /api/utterance`. Reuse the returned `X-Session-Id` as the `session_id` query parameter for the next turn.
+2. [faster-whisper](app/services/asr.py) transcribes the clip locally. Its first use can download model weights.
+3. [Python policy code](app/services/agent.py) prepares a reply. When configured, [Groq](app/services/llm.py) can rephrase it. The policy reply remains available when the key is missing or confidence falls below threshold.
+4. [Speech synthesis](app/services/tts.py) uses gTTS by default. Set `TTS_PROVIDER=edge` to try Edge TTS first. If synthesis fails, the fallback is silent WAV audio.
 
-### Run
-
-```bash
-uvicorn app.main:app --host 0.0.0.0 --port 8000
-```
-
-### Tests
-
-```bash
-pytest
-```
-
-## API contract
-
-`POST /api/utterance`
-
-- Request: `multipart/form-data` with a single `audio` field (WAV/PCM).
-- Response: binary audio (MP3) with the following headers:
-	- `X-Transcript` – transcription returned by Whisper
-	- `X-Model-Reply` – text supplied to TTS
-	- `X-Error: true` – present when a fallback apology clip is returned
-
-`GET /api/health`
-
-- Response: `{"status": "ok"}`
+For model-generated replies, set `GROQ_API_KEY` in a private `apps/api/.env` and restart. [Settings](app/core/config.py) default to `GROQ_MODEL=llama-3.1-8b-instant` and `CONFIDENCE_THRESHOLD=0.8`. Live model and speech services can receive text. Use synthetic examples only.
